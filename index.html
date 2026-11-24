@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reya — Grant Farm Permissions</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; max-width: 760px;
+         margin: 40px auto; padding: 0 20px; background: #0d0d10; color: #e8e8ec; line-height: 1.5; }
+  h1 { font-weight: 600; margin-bottom: 8px; }
+  .sub { color: #9ca3af; margin-bottom: 24px; }
+  .card { background: #16161a; border: 1px solid #2a2a31; border-radius: 10px; padding: 20px; margin: 16px 0; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 0; gap: 12px; }
+  .label { color: #9ca3af; }
+  .mono { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 13px; word-break: break-all; }
+  button { background: #2563eb; color: white; border: none; padding: 10px 16px; border-radius: 8px; font-size: 14px;
+           font-weight: 500; cursor: pointer; }
+  button:hover { background: #1d4ed8; }
+  button:disabled { background: #374151; cursor: not-allowed; }
+  button.connect { background: #10b981; display: inline-flex; align-items: center; gap: 8px; margin: 8px 8px 0 0; }
+  button.connect:hover { background: #059669; }
+  button.connect img { width: 20px; height: 20px; }
+  .item { border-top: 1px solid #2a2a31; padding: 12px 0; }
+  .item:first-child { border-top: none; }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .status { margin-top: 8px; font-size: 14px; }
+  .ok { color: #10b981; } .err { color: #ef4444; } .warn { color: #f59e0b; }
+  a { color: #60a5fa; }
+  code { background: #1f1f25; padding: 2px 6px; border-radius: 4px; font-family: ui-monospace, monospace; font-size: 13px; }
+</style>
+</head>
+<body>
+
+<h1>Reya — Grant Farm Permissions</h1>
+<p class="sub">
+  This gives back the farm setup's permissions: the API signer may move collateral between <b>your own</b>
+  accounts (5 accounts), and Reya's staking contract may stake and unstake for them (6 accounts).
+  11 small transactions on Reya, signed in your wallet. Reya's core contract refuses transfers to any account
+  you don't own, and an API signer cannot withdraw. You can take everything back any time with the Remove page.
+  <br><br><b>Step 0, first:</b> on Reya's <b>API Keys</b> page, add this address as an API key:
+  <code>0xf6bAC2C0875a74d88C7f92a68F33Df8Cbf028c59</code>
+</p>
+
+<div class="card">
+  <div class="label">1. Pick the wallet that holds 0xa78e…E404:</div>
+  <div id="walletList"><span class="warn">Looking for wallets…</span></div>
+  <div id="walletStatus" class="status"></div>
+</div>
+
+<div class="card">
+  <div class="row"><span class="label">Network</span><span>Reya Network (chainId 1729)</span></div>
+  <div class="row"><span class="label">Core contract</span><span class="mono">0xA763B6a5E09378434406C003daE6487FbbDc1a80</span></div>
+  <div class="row"><span class="label">Function</span><code>grantAccountPermission(uint128, bytes32, address)</code></div>
+  <div class="row"><span class="label">API signer</span><span class="mono">0xf6bAC2C0875a74d88C7f92a68F33Df8Cbf028c59</span></div>
+  <div class="row"><span class="label">Staking contract</span><span class="mono">0x513d346c0bda38e73a3a76bf378058537f137e99</span></div>
+</div>
+
+<div class="card">
+  <div class="head">
+    <div><b>2. Grant them</b><br><span class="label" id="summary">Connect the wallet to read the current state.</span></div>
+    <button id="all" disabled>Grant all</button>
+  </div>
+  <div id="items" style="margin-top:12px"></div>
+</div>
+
+<script>
+const REYA_CHAIN_ID_HEX = "0x6c1";           // 1729
+const CORE = "0xA763B6a5E09378434406C003daE6487FbbDc1a80";
+const OWNER = "0xa78EeA2874982946d922Ac2eaF3CFB50eB95E404".toLowerCase();
+const EXPLORER = "https://explorer.reya.network/tx/";
+const SIGNER = "0xf6bAC2C0875a74d88C7f92a68F33Df8Cbf028c59";
+const FORWARDER = "0x513d346c0bda38e73a3a76bf378058537f137e99";
+// keccak256("TRANSFER") and keccak256("ADMIN"): the same values the 10-19 grant pages used.
+const TRANSFER = "9143236d81225394f3bd65b44e6e29fdf4d7ba0773d9bb3f5cc15eb80ba37777";
+const ADMIN = "df8b4c520ffe197c5343c6f5aec59570151ef9a492f2c624fd45ddde6135ec42";
+// grantAccountPermission / hasAccountPermission / getAccountOwner
+const SEL = { grant: "9167629b", has: "45be31d9", owner: "bf60c31d" };
+
+const ACCOUNTS = [["Main", "97865"], ["LO", "116496"], ["SQUARE", "136484"], ["Triangle", "136485"],
+                  ["Soccer Sloths", "136536"], ["Spot", "10000080459"]];
+// The same 11 grants that were revoked on 2026-11-21. (Main never had a TRANSFER grant.)
+const ITEMS = [];
+for (const [name, id] of ACCOUNTS) {
+  if (name !== "Main") ITEMS.push({ name, id, perm: TRANSFER, user: SIGNER, what: "API signer: move collateral", has: null });
+  ITEMS.push({ name, id, perm: ADMIN, user: FORWARDER, what: "Staking contract: stake / unstake", has: null });
+}
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const word = (v) => BigInt(v).toString(16).padStart(64, "0");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const args = (it) => word(it.id) + it.perm + word(it.user);
+let prov = null, from = null, busy = false;
+
+function render() {
+  $("items").innerHTML = ITEMS.map((it, i) =>
+    `<div class="item"><div class="head"><div><b>${esc(it.name)}</b> <span class="mono">#${esc(it.id)}</span> — ${esc(it.what)}` +
+    `<br><span id="state${i}"></span></div><button id="rev${i}" disabled>Grant</button></div>` +
+    `<div id="st${i}" class="status"></div></div>`).join("");
+  ITEMS.forEach((it, i) => $("rev" + i).addEventListener("click", () => grant(i)));
+  refresh();
+}
+
+function refresh() {
+  const can = prov && from === OWNER && !busy;
+  let left = 0, unread = 0;
+  ITEMS.forEach((it, i) => {
+    // The button stays usable when the read failed: core's dry run still runs before anything is signed.
+    $("rev" + i).disabled = !(can && it.has !== true);
+    $("state" + i).innerHTML = it.has === null ? '<span class="label">not read yet</span>'
+      : it.has ? '<span class="ok">granted</span>' : '<span class="warn">not granted yet</span>';
+    if (it.has === false) left++;
+    if (it.has === null) unread++;
+  });
+  $("all").disabled = !(can && left + unread > 0);
+  if (from === OWNER) $("summary").innerHTML = unread ? `${unread} not read yet.`
+    : left ? `<span class="warn">${left} of ${ITEMS.length} not granted yet.</span>`
+    : '<span class="ok">All 11 granted. Done, you can close this page.</span>';
+}
+
+// ── Wallet discovery (EIP-6963, with window.ethereum as a fallback) ──
+const wallets = new Map();
+window.addEventListener("eip6963:announceProvider", (e) => {
+  const d = e.detail || {};
+  if (!d.provider || !d.info) return;
+  wallets.set(d.info.uuid || d.info.rdns || d.info.name, { name: d.info.name, icon: d.info.icon, provider: d.provider });
+  renderWallets();
+});
+window.dispatchEvent(new Event("eip6963:requestProvider"));
+
+function renderWallets() {
+  const list = [...wallets.values()];
+  if (window.ethereum && !list.some((w) => w.provider === window.ethereum)) {
+    list.push({ name: "Browser wallet (window.ethereum)", icon: null, provider: window.ethereum });
+  }
+  const el = $("walletList");
+  el.innerHTML = "";
+  if (!list.length) {
+    el.innerHTML = '<span class="err">No wallet found. Open this page in the browser where your wallet is installed.</span>';
+    return;
+  }
+  for (const w of list) {
+    const b = document.createElement("button");
+    b.className = "connect";
+    if (w.icon && /^data:image\//.test(w.icon)) {
+      const img = document.createElement("img");
+      img.src = w.icon; img.alt = "";
+      b.appendChild(img);
+    }
+    b.appendChild(document.createTextNode("Connect " + w.name));
+    b.addEventListener("click", () => connect(w));
+    el.appendChild(b);
+  }
+}
+setTimeout(renderWallets, 600);
+setTimeout(renderWallets, 2000);
+
+async function ensureReya() {
+  if ((await prov.request({ method: "eth_chainId" })) === REYA_CHAIN_ID_HEX) return;
+  try {
+    await prov.request({ method: "wallet_switchEthereumChain", params: [{ chainId: REYA_CHAIN_ID_HEX }] });
+  } catch (switchErr) {
+    // Rabby does not return MetaMask's 4902; adding a chain that exists is a no-op, so always add then switch.
+    await prov.request({ method: "wallet_addEthereumChain", params: [{
+      chainId: REYA_CHAIN_ID_HEX, chainName: "Reya Network",
+      nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+      rpcUrls: ["https://rpc.reya.network"], blockExplorerUrls: ["https://explorer.reya.network"] }] });
+    await prov.request({ method: "wallet_switchEthereumChain", params: [{ chainId: REYA_CHAIN_ID_HEX }] });
+  }
+  const after = await prov.request({ method: "eth_chainId" });
+  if (after !== REYA_CHAIN_ID_HEX) throw new Error(`wallet is on chain ${after}, not Reya (1729)`);
+}
+
+const coreCall = (data, sender) => prov.request({ method: "eth_call", params: [sender ? { from: sender, to: CORE, data } : { to: CORE, data }, "latest"] });
+
+async function waitReceipt(txHash) {
+  for (let i = 0; i < 60; i++) {
+    await sleep(2000);
+    const rc = await prov.request({ method: "eth_getTransactionReceipt", params: [txHash] });
+    if (rc) return rc;
+  }
+  return null;
+}
+
+async function readPerm(i) {
+  try {
+    ITEMS[i].has = BigInt(await coreCall("0x" + SEL.has + args(ITEMS[i]))) === 1n;
+  } catch (e) {
+    ITEMS[i].has = null;
+    $("st" + i).innerHTML = `<span class="err">Could not read the permission: ${esc(e.message || e)}</span>`;
+  }
+  refresh();
+}
+
+async function connect(w) {
+  prov = w.provider; from = null; refresh();
+  const st = $("walletStatus");
+  st.innerHTML = `<span class="warn">Waiting for ${esc(w.name)}... If no window opens, click its icon in the browser toolbar.</span>`;
+  try {
+    const accounts = await prov.request({ method: "eth_requestAccounts" });
+    from = (accounts[0] || "").toLowerCase();
+    if (from !== OWNER) {
+      st.innerHTML = `<span class="err">${esc(w.name)} is connected as <code>${esc(from || "?")}</code>, not <code>${esc(OWNER)}</code>. ` +
+        "Switch to that account in the wallet (or pick another wallet above).</span>";
+      refresh();
+      return;
+    }
+    await ensureReya();
+    const bal = BigInt(await prov.request({ method: "eth_getBalance", params: [from, "latest"] }));
+    st.innerHTML = `<span class="ok">Connected with ${esc(w.name)}: <code>${esc(from)}</code> (correct wallet), ` +
+      `${(Number(bal) / 1e18).toFixed(6)} ETH on Reya.</span>` +
+      (bal === 0n ? '<br><span class="warn">This wallet has no ETH on Reya; each transaction needs a little for gas.</span>' : "");
+    if (prov.on) prov.on("accountsChanged", () => location.reload());
+    for (let i = 0; i < ITEMS.length; i++) await readPerm(i);
+  } catch (e) {
+    st.innerHTML = `<span class="err">Failed (${esc(w.name)}): ${esc(e.message || e)}</span>`;
+  }
+  refresh();
+}
+
+// One grant. Returns true when the permission reads as granted afterwards.
+async function grantOne(i) {
+  const it = ITEMS[i], st = $("st" + i);
+  let txHash = null;
+  try {
+    await ensureReya();
+    await readPerm(i);
+    if (it.has === true) { st.innerHTML = '<span class="ok">Already granted.</span>'; return true; }
+    const own = await coreCall("0x" + SEL.owner + word(it.id));
+    if (("0x" + own.slice(26)).toLowerCase() !== from) throw new Error("this wallet does not own account " + it.id);
+    const data = "0x" + SEL.grant + args(it);
+    await coreCall(data, from);               // dry run; throws if core would refuse
+    st.innerHTML = '<span class="warn">Awaiting signature in the wallet...</span>';
+    txHash = await prov.request({ method: "eth_sendTransaction", params: [{ from, to: CORE, data, value: "0x0" }] });
+    st.innerHTML = `<span class="ok">Submitted: <a href="${EXPLORER}${esc(txHash)}" target="_blank">${esc(txHash.slice(0, 12))}…</a></span> <span class="warn">waiting for it to be mined...</span>`;
+    const rc = await waitReceipt(txHash);
+    if (!rc) { st.innerHTML += '<br><span class="warn">No receipt after 2 minutes. Check the explorer link, then reload this page.</span>'; return false; }
+    if (rc.status !== "0x1") { st.innerHTML += '<br><span class="err">The transaction failed. Nothing changed.</span>'; return false; }
+    await readPerm(i);
+    const done = it.has === true;
+    st.innerHTML = `<span class="${done ? "ok" : "warn"}">${done ? "Granted" : "Sent, but it does not read as granted yet; reload the page"}: ` +
+      `<a href="${EXPLORER}${esc(txHash)}" target="_blank">${esc(txHash.slice(0, 12))}…</a></span>`;
+    return done;
+  } catch (e) {
+    st.innerHTML = (txHash ? st.innerHTML + "<br>" : "") + `<span class="err">${txHash ? "Could not read the result" : "Not sent"}: ${esc(e.message || e)}</span>`;
+    return false;
+  }
+}
+
+async function grant(i) {
+  if (busy || !(prov && from === OWNER)) return;
+  busy = true; refresh();                     // before the first await: one transaction at a time
+  await grantOne(i);
+  busy = false; refresh();
+}
+
+// One after another; stops at the first one that does not go through (a rejected signature included).
+async function grantAll() {
+  if (busy || !(prov && from === OWNER)) return;
+  busy = true; refresh();
+  for (let i = 0; i < ITEMS.length; i++) {
+    if (ITEMS[i].has === true) continue;
+    if (!(await grantOne(i))) break;
+  }
+  busy = false; refresh();
+}
+
+$("all").addEventListener("click", grantAll);
+render();
+</script>
+
+</body>
+</html>
