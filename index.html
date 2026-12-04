@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Reya — Grant Farm Permissions</title>
+<title>Reya — Grant Main Permission</title>
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; max-width: 760px;
          margin: 40px auto; padding: 0 20px; background: #0d0d10; color: #e8e8ec; line-height: 1.5; }
@@ -32,13 +32,13 @@
 </head>
 <body>
 
-<h1>Reya — Grant Farm Permissions</h1>
+<h1>Reya — Grant Main Permission</h1>
 <p class="sub">
-  This gives back the farm setup's permissions: the API signer may move collateral between <b>your own</b>
-  accounts (5 accounts), and Reya's staking contract may stake and unstake for them (6 accounts).
-  11 small transactions on Reya, signed in your wallet. Reya's core contract refuses transfers to any account
-  you don't own, and an API signer cannot withdraw. You can take everything back any time with the Remove page.
-  <br><br><b>Step 0, first:</b> on Reya's <b>API Keys</b> page, add this address as an API key:
+  One permission: the API signer (the same key that already has it on your Spot account) may move funds out of
+  your <b>Main</b> account #97865 into <b>your own</b> other accounts, for example Main to Spot if the REYA
+  airdrop lands in Main. One small transaction on Reya, signed in your wallet. Reya's core contract refuses
+  transfers to any account you don't own, and an API signer cannot withdraw to any address. You can take it back
+  any time (revokeAccountPermission). The API key below is already on your account since 11-24:
   <code>0xf6bAC2C0875a74d88C7f92a68F33Df8Cbf028c59</code>
 </p>
 
@@ -53,13 +53,13 @@
   <div class="row"><span class="label">Core contract</span><span class="mono">0xA763B6a5E09378434406C003daE6487FbbDc1a80</span></div>
   <div class="row"><span class="label">Function</span><code>grantAccountPermission(uint128, bytes32, address)</code></div>
   <div class="row"><span class="label">API signer</span><span class="mono">0xf6bAC2C0875a74d88C7f92a68F33Df8Cbf028c59</span></div>
-  <div class="row"><span class="label">Staking contract</span><span class="mono">0x513d346c0bda38e73a3a76bf378058537f137e99</span></div>
+  <div class="row"><span class="label">Account</span><span>Main #97865 (permission: TRANSFER)</span></div>
 </div>
 
 <div class="card">
   <div class="head">
-    <div><b>2. Grant them</b><br><span class="label" id="summary">Connect the wallet to read the current state.</span></div>
-    <button id="all" disabled>Grant all</button>
+    <div><b>2. Grant it</b><br><span class="label" id="summary">Connect the wallet to read the current state.</span></div>
+    <button id="all" disabled>Grant</button>
   </div>
   <div id="items" style="margin-top:12px"></div>
 </div>
@@ -77,14 +77,10 @@ const ADMIN = "df8b4c520ffe197c5343c6f5aec59570151ef9a492f2c624fd45ddde6135ec42"
 // grantAccountPermission / hasAccountPermission / getAccountOwner
 const SEL = { grant: "9167629b", has: "45be31d9", owner: "bf60c31d" };
 
-const ACCOUNTS = [["Main", "97865"], ["LO", "116496"], ["SQUARE", "136484"], ["Triangle", "136485"],
-                  ["Soccer Sloths", "136536"], ["Spot", "10000080459"]];
-// The same 11 grants that were revoked on 2026-11-21. (Main never had a TRANSFER grant.)
-const ITEMS = [];
-for (const [name, id] of ACCOUNTS) {
-  if (name !== "Main") ITEMS.push({ name, id, perm: TRANSFER, user: SIGNER, what: "API signer: move collateral", has: null });
-  ITEMS.push({ name, id, perm: ADMIN, user: FORWARDER, what: "Staking contract: stake / unstake", has: null });
-}
+// 12-04 (owner): ONE grant, Main #97865 TRANSFER to the API signer, as a backup in case the REYA airdrop lands
+// in Main instead of Spot. Nothing else. Take it back with the Remove page or revokeAccountPermission.
+const ITEMS = [{ name: "Main", id: "97865", perm: TRANSFER, user: SIGNER, what: "API signer: move collateral (e.g. Main -> Spot)", has: null }];
+void ADMIN; void FORWARDER;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -116,7 +112,7 @@ function refresh() {
   $("all").disabled = !(can && left + unread > 0);
   if (from === OWNER) $("summary").innerHTML = unread ? `${unread} not read yet.`
     : left ? `<span class="warn">${left} of ${ITEMS.length} not granted yet.</span>`
-    : '<span class="ok">All 11 granted. Done, you can close this page.</span>';
+    : '<span class="ok">Granted. Done, you can close this page.</span>';
 }
 
 // ── Wallet discovery (EIP-6963, with window.ethereum as a fallback) ──
